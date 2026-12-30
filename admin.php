@@ -242,17 +242,32 @@ $pagedDb = array_slice($filteredDb, $offset, $perPage, true);
                 </p>
             </div>
             
-            <div class="flex flex-row gap-3 z-10 justify-center md:justify-end flex-wrap items-center">
-                <a href="index.php" title="Upload Files" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
-                    <i class="fa-solid fa-cloud-arrow-up text-xl"></i>
-                </a>
-                
-                <a href="?delete_all=1" title="Delete All Links" onclick="return confirm('WARNING: DELETE ALL LINKS AND LOGS?')" class="bg-[#1a0f14]/80 hover:bg-red-900/40 border border-red-900/40 hover:border-red-500 text-red-500 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg">
-                    <i class="fa-solid fa-dumpster-fire text-xl"></i>
-                </a>
+            <div class="flex flex-col sm:flex-row gap-3 z-10 justify-center md:justify-end items-center w-full md:w-auto">
+                <!-- Action Icons Group -->
+                <div class="flex items-center justify-center gap-3.5 shrink-0">
+                    <!-- Main List / Home -->
+                    <a href="admin.php" title="Main Menu / All Links" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
+                        <i class="fa-solid fa-house text-xl"></i>
+                    </a>
 
-                <form method="GET" action="admin.php" class="relative group flex items-center">
-                    <input type="text" name="q" id="searchInput" value="<?= htmlspecialchars($searchQuery) ?>" placeholder="SEARCH LINK, CODE OR FILE..." class="bg-[#080f1e]/90 border border-blue-900/40 focus:border-cyan-400 text-cyan-400 h-12 px-4 pr-12 rounded-xl shadow-lg text-[13px] font-bold outline-none w-52 sm:w-64 placeholder-blue-800/60">
+                    <div class="w-px h-7 bg-blue-900/50 shrink-0"></div>
+
+                    <!-- Upload Files -->
+                    <a href="index.php" title="Upload Files" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
+                        <i class="fa-solid fa-cloud-arrow-up text-xl"></i>
+                    </a>
+
+                    <div class="w-px h-7 bg-blue-900/50 shrink-0"></div>
+                    
+                    <!-- Delete All Links -->
+                    <a href="?delete_all=1" title="Delete All Links" onclick="return confirm('WARNING: DELETE ALL LINKS AND LOGS?')" class="bg-[#1a0f14]/80 hover:bg-red-900/40 border border-red-900/40 hover:border-red-500 text-red-500 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg">
+                        <i class="fa-solid fa-dumpster-fire text-xl"></i>
+                    </a>
+                </div>
+
+                <!-- Search Form -->
+                <form method="GET" action="admin.php" class="relative group flex items-center w-full sm:w-72 md:w-80 lg:w-96">
+                    <input type="text" name="q" id="searchInput" value="<?= htmlspecialchars($searchQuery) ?>" placeholder="SEARCH LINK, CODE OR FILE..." class="bg-[#080f1e]/90 border border-blue-900/40 focus:border-cyan-400 text-cyan-400 h-12 px-4 <?= $searchQuery !== '' ? 'pr-16' : 'pr-11' ?> rounded-xl shadow-lg text-[12px] sm:text-[13px] font-bold outline-none w-full placeholder-blue-800/60">
                     <?php if($searchQuery !== ''): ?>
                         <a href="admin.php" title="Clear Search" class="absolute right-10 top-1/2 -translate-y-1/2 text-red-400 hover:text-red-300 text-sm px-1.5">
                             <i class="fa-solid fa-xmark"></i>
