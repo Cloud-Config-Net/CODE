@@ -245,21 +245,21 @@ $pagedDb = array_slice($filteredDb, $offset, $perPage, true);
             <div class="flex flex-col sm:flex-row gap-3 z-10 justify-center md:justify-end items-center w-full md:w-auto">
                 <!-- Action Icons Group -->
                 <div class="flex items-center justify-center gap-3.5 shrink-0">
-                    <!-- Main List / Home -->
-                    <a href="admin.php" title="Main Menu / All Links" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
+                    <!-- 1. Home / Upload Page -->
+                    <a href="index.php" title="Upload Page (Home)" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
                         <i class="fa-solid fa-house text-xl"></i>
                     </a>
 
-                    <div class="w-px h-7 bg-blue-900/50 shrink-0"></div>
+                    <div class="w-px h-7 bg-cyan-500/35 shrink-0"></div>
 
-                    <!-- Upload Files -->
-                    <a href="index.php" title="Upload Files" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
-                        <i class="fa-solid fa-cloud-arrow-up text-xl"></i>
+                    <!-- 2. Refresh / Show All Links -->
+                    <a href="admin.php" title="Refresh & Show All Links" class="bg-[#080f1e]/80 hover:bg-[#0a1428] border border-blue-900/40 hover:border-cyan-400 text-cyan-400 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg glow-hover">
+                        <i class="fa-solid fa-arrows-rotate text-xl"></i>
                     </a>
 
-                    <div class="w-px h-7 bg-blue-900/50 shrink-0"></div>
+                    <div class="w-px h-7 bg-cyan-500/35 shrink-0"></div>
                     
-                    <!-- Delete All Links -->
+                    <!-- 3. Delete All Links -->
                     <a href="?delete_all=1" title="Delete All Links" onclick="return confirm('WARNING: DELETE ALL LINKS AND LOGS?')" class="bg-[#1a0f14]/80 hover:bg-red-900/40 border border-red-900/40 hover:border-red-500 text-red-500 w-12 h-12 flex items-center justify-center rounded-xl transition-all shadow-lg">
                         <i class="fa-solid fa-dumpster-fire text-xl"></i>
                     </a>
