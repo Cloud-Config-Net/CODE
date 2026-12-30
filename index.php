@@ -36,12 +36,10 @@ function extractDeviceModel($ua) {
         $cacheFile = __DIR__ . '/devices_cache.json';
         $cache = file_exists($cacheFile) ? json_decode(file_get_contents($cacheFile), true) : [];
         
-        // 1. إذا كان اسم الهاتف مخزناً مسبقاً في الكاش، يظهر فوراً وبسرعة فائقة
         if (isset($cache[$deviceCode])) {
             return $cache[$deviceCode];
         }
         
-        // 2. قاموس أساسي سريع للأجهزة المعروفة
         $defaultMap = [
             'SM-S938B' => 'SAMSUNG GALAXY S25 ULTRA',
             'SM-S928B' => 'SAMSUNG GALAXY S24 ULTRA'
@@ -53,14 +51,13 @@ function extractDeviceModel($ua) {
             return $defaultMap[$deviceCode];
         }
         
-        // 3. البحث الآلي الفوري عبر الإنترنت (Online Lookup) إذا كان الكود جديداً
         $resolvedName = '';
         $url = "https://raw.githubusercontent.com/androidtrackers/certified-android-devices/master/by_device.json";
         
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 3); // حد أقصى 3 ثواني لضمان سرعة التحميل للعميل
+        curl_setopt($ch, CURLOPT_TIMEOUT, 3);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         $response = curl_exec($ch);
         curl_close($ch);
@@ -77,12 +74,10 @@ function extractDeviceModel($ua) {
             }
         }
         
-        // إذا لم يتم العثور عليه في القائمة العالمية، نجعله يعرض الموديل مرتباً
         if (empty($resolvedName)) {
             $resolvedName = 'DEVICE ' . $deviceCode;
         }
         
-        // 4. حفظ النتيجة التي تم جلبها في الكاش حتى لا يضطر للبحث عنها مرة أخرى
         $cache[$deviceCode] = $resolvedName;
         @file_put_contents($cacheFile, json_encode($cache), LOCK_EX);
         
@@ -117,7 +112,6 @@ if (isset($_GET['c'])) {
         die("CLOUD CONFIG LINK ACTIVE");
     }
 
-    // فحص ترويسات المتصفح الحقيقية للتفريق بين المتصفح وتطبيق HTTP Custom v8.0.22+
     $acceptHeader = $_SERVER['HTTP_ACCEPT'] ?? '';
     $secFetchDest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '';
     $secFetchMode = $_SERVER['HTTP_SEC_FETCH_MODE'] ?? '';
@@ -134,7 +128,7 @@ if (isset($_GET['c'])) {
 
     if ($isVpnApp || !$isRealBrowserNavigation) {
         $clientLabel = 'HTTP Custom / VPN (' . $deviceModel . ')';
-        $isBrowser = false; // السماح للتطبيق حتى لو أرسل Mozilla في التحديث الجديد
+        $isBrowser = false;
     } else {
         $clientLabel = 'Web Browser (' . $deviceModel . ')';
         $isBrowser = true;
@@ -143,7 +137,6 @@ if (isset($_GET['c'])) {
     if (isset($db[$id])) {
         $entry = &$db[$id];
 
-        // Ensure Real File Exists
         if (!file_exists($entry['real_path'])) {
             header("HTTP/1.1 404 Not Found");
             die("Config file missing on server.");
@@ -165,7 +158,7 @@ if (isset($_GET['c'])) {
             die('<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Access Denied</title><link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&display=swap" rel="stylesheet"><style>body{background:#05080f;color:#ef4444;text-align:center;font-family:"Oswald",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box;text-transform:uppercase;}img{max-width:100%;height:auto;border-radius:15px;box-shadow:0 0 20px rgba(0,0,0,0.5);margin-bottom:20px;max-height:60vh;border:1px solid #1e2738;}</style></head><body><img src="https://i.postimg.cc/pXn6QLTr/bdcc76fc-bd61-40bd-abbd-a4f65776f9f9.jpg" alt="Tutorial"></body></html>');
         }
 
-        // الرد على طلبات الفحص المسبق (HEAD) في التحديث الجديد دون حرق عدد التحميلات
+        // Handle HEAD requests without burning download limit
         if ($_SERVER['REQUEST_METHOD'] === 'HEAD') {
             $fileSize = filesize($entry['real_path']);
             header('Content-Description: File Transfer');
@@ -173,6 +166,22 @@ if (isset($_GET['c'])) {
             header('Content-Disposition: attachment; filename="' . basename($entry['original_name']) . '"');
             header('Content-Length: ' . $fileSize);
             exit;
+        }
+
+        // Check if link is manually paused by Admin
+        if (!empty($entry['paused'])) {
+            $entry['logs'][] = [
+                'ip' => $ip,
+                'ua' => $ua,
+                'device' => $deviceModel,
+                'client' => $clientLabel,
+                'time' => time(),
+                'status' => 'Blocked',
+                'reason' => 'LINK PAUSED'
+            ];
+            file_put_contents($dbFile, json_encode($db), LOCK_EX);
+            header("HTTP/1.1 403 Forbidden");
+            die("This link is currently paused by the administrator.");
         }
 
         $isTimeExpired = (time() > $entry['expires']);
@@ -196,7 +205,7 @@ if (isset($_GET['c'])) {
             die("Link locked to another customer device.");
         }
 
-        // 4. Smart Grace Period: Allow SAME device to retry within 120 seconds if weak network or accidental retry
+        // 4. Smart Grace Period: Allow SAME device to retry within 120 seconds
         $isGraceRetry = false;
         if ($isLimitReached && !$isTimeExpired && $lockedUa === $ua && (time() - $firstSuccessTime <= 120)) {
             $isGraceRetry = true;
@@ -241,14 +250,11 @@ if (isset($_GET['c'])) {
             fastcgi_finish_request();
         }
 
-        // Verify if connection dropped mid-transfer
         $aborted = (connection_status() !== CONNECTION_NORMAL || connection_aborted() || $bytesSent === false || $bytesSent < $fileSize);
 
-        // Reload DB to avoid race conditions
         $db = json_decode(file_get_contents($dbFile), true) ?: [];
         if (isset($db[$id])) {
             if ($aborted) {
-                // Network dropped! Do NOT increment downloads, log as NET DROP
                 $db[$id]['logs'][] = [
                     'ip' => $ip,
                     'ua' => $ua,
@@ -259,7 +265,6 @@ if (isset($_GET['c'])) {
                     'reason' => 'NET DROP'
                 ];
             } else {
-                // 100% Delivered to Customer Phone!
                 if (!$isGraceRetry) {
                     $db[$id]['downloads']++;
                 }
@@ -380,6 +385,7 @@ if ($isLogged && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['files']
                     'duration_sec' => $seconds,
                     'expires' => time() + $seconds,
                     'upload_date' => time(),
+                    'paused' => false,
                     'locked_ua' => null,
                     'locked_device' => null,
                     'locked_ip' => null,
