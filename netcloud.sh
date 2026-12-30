@@ -225,7 +225,7 @@ server {
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
         include fastcgi_params;
     }
-    location ~ ^/(uploads|db\.json|brute\.json) { deny all; return 404; }
+    location ~ ^/(uploads|db\.json|brute\.json|devices_cache\.json) { deny all; return 404; }
 }
 EOF
     else
@@ -256,7 +256,7 @@ server {
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
         include fastcgi_params;
     }
-    location ~ ^/(uploads|db\.json|brute\.json) { deny all; return 404; }
+    location ~ ^/(uploads|db\.json|brute\.json|devices_cache\.json) { deny all; return 404; }
 }
 EOF
     fi
