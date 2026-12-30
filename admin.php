@@ -16,6 +16,8 @@ if (!isset($_SESSION['main_logged']) || $_SESSION['main_logged'] !== true) {
 $dbFile = __DIR__ . '/db.json';
 $db = json_decode(file_exists($dbFile) ? file_get_contents($dbFile) : '[]', true) ?: [];
 
+$redirectBack = !empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : 'admin.php';
+
 // Logout action
 if (isset($_GET['logout'])) {
     unset($_SESSION['main_logged']);
@@ -30,7 +32,7 @@ if (isset($_GET['delete'])) {
         unset($db[$id]); 
         file_put_contents($dbFile, json_encode($db), LOCK_EX); 
     }
-    header("Location: admin.php"); exit;
+    header("Location: " . $redirectBack); exit;
 }
 
 // Re-Open / Reset Link Action
@@ -39,6 +41,7 @@ if (isset($_GET['reopen'])) {
     if (isset($db[$id])) {
         $db[$id]['downloads'] = 0;
         $db[$id]['expires'] = time() + 300; // Extend 5 minutes
+        $db[$id]['paused'] = false;
         $db[$id]['locked_ua'] = null;
         $db[$id]['locked_device'] = null;
         $db[$id]['locked_ip'] = null;
@@ -54,7 +57,45 @@ if (isset($_GET['reopen'])) {
         ];
         file_put_contents($dbFile, json_encode($db), LOCK_EX);
     }
-    header("Location: admin.php"); exit;
+    header("Location: " . $redirectBack); exit;
+}
+
+// Pause / Stop Link Action
+if (isset($_GET['pause'])) {
+    $id = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['pause']);
+    if (isset($db[$id])) {
+        $db[$id]['paused'] = true;
+        $db[$id]['logs'][] = [
+            'ip' => $_SERVER['REMOTE_ADDR'] ?? 'Admin',
+            'ua' => 'Admin Panel',
+            'device' => 'ADMINISTRATOR',
+            'client' => 'Admin Action',
+            'time' => time(),
+            'status' => 'Blocked',
+            'reason' => 'MANUAL PAUSE'
+        ];
+        file_put_contents($dbFile, json_encode($db), LOCK_EX);
+    }
+    header("Location: " . $redirectBack); exit;
+}
+
+// Resume / Start Link Action
+if (isset($_GET['resume'])) {
+    $id = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['resume']);
+    if (isset($db[$id])) {
+        $db[$id]['paused'] = false;
+        $db[$id]['logs'][] = [
+            'ip' => $_SERVER['REMOTE_ADDR'] ?? 'Admin',
+            'ua' => 'Admin Panel',
+            'device' => 'ADMINISTRATOR',
+            'client' => 'Admin Action',
+            'time' => time(),
+            'status' => 'Success',
+            'reason' => 'MANUAL RESUME'
+        ];
+        file_put_contents($dbFile, json_encode($db), LOCK_EX);
+    }
+    header("Location: " . $redirectBack); exit;
 }
 
 // Delete ALL items action
@@ -67,7 +108,7 @@ if (isset($_GET['delete_all'])) {
     header("Location: admin.php"); exit;
 }
 
-// Calculate Statistics
+// Calculate Global Statistics
 $totalLinks = count($db);
 $totalDownloads = 0;
 $totalRequests = 0;
@@ -86,6 +127,63 @@ foreach ($db as $d) {
         $expiredLinks++;
     }
 }
+
+// ==========================================
+// Smart Server-Side Search & Pagination
+// ==========================================
+$searchQuery = trim($_GET['q'] ?? '');
+$filteredDb = array_reverse($db, true);
+$host = preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? '');
+
+if ($searchQuery !== '') {
+    $rawInput = strtolower($searchQuery);
+    $cleanInput = preg_replace('#^https?://#i', '', $rawInput);
+    $extractedPart = '';
+
+    if (strpos($cleanInput, '/') !== false) {
+        $parts = explode('/', $cleanInput);
+        $afterSlash = explode('#', end($parts))[0];
+        if (strpos($afterSlash, 'c=') !== false) {
+            $cParts = explode('c=', $afterSlash);
+            $afterSlash = explode('&', end($cParts))[0];
+        } else {
+            $afterSlash = explode('?', $afterSlash)[0];
+        }
+        $extractedPart = trim($afterSlash);
+    }
+
+    $filteredDb = array_filter($filteredDb, function($d, $id) use ($rawInput, $cleanInput, $extractedPart, $host) {
+        $idLower = strtolower($id);
+        $idWithExt = $idLower . '.hc';
+        $fullLink = strtolower("https://" . $host . '/' . $id . '.hc');
+        $origName = strtolower($d['original_name'] ?? '');
+        $device = strtolower($d['locked_device'] ?? '');
+        $lockedIp = strtolower($d['locked_ip'] ?? '');
+
+        $matchExtracted = ($extractedPart !== '') && (
+            $idLower === preg_replace('/\.hc$/i', '', $extractedPart) ||
+            strpos($idWithExt, $extractedPart) === 0
+        );
+
+        return (
+            strpos($idLower, $rawInput) !== false ||
+            strpos($idWithExt, $rawInput) !== false ||
+            strpos($fullLink, $rawInput) !== false ||
+            strpos($fullLink, $cleanInput) !== false ||
+            strpos($origName, $rawInput) !== false ||
+            strpos($device, $rawInput) !== false ||
+            strpos($lockedIp, $rawInput) !== false ||
+            $matchExtracted
+        );
+    }, ARRAY_FILTER_USE_BOTH);
+}
+
+$perPage = 25;
+$totalFiltered = count($filteredDb);
+$totalPages = max(1, (int)ceil($totalFiltered / $perPage));
+$currentPage = isset($_GET['page']) ? max(1, min($totalPages, (int)$_GET['page'])) : 1;
+$offset = ($currentPage - 1) * $perPage;
+$pagedDb = array_slice($filteredDb, $offset, $perPage, true);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -153,10 +251,17 @@ foreach ($db as $d) {
                     <i class="fa-solid fa-dumpster-fire text-xl"></i>
                 </a>
 
-                <div class="relative group">
-                    <input type="text" id="searchInput" oninput="searchLinks()" placeholder="SEARCH LINK OR FILE..." class="bg-[#080f1e]/90 border border-blue-900/40 focus:border-cyan-400 text-cyan-400 h-12 px-4 pr-10 rounded-xl shadow-lg text-[13px] font-bold outline-none w-44 sm:w-60 placeholder-blue-800/60">
-                    <i class="fa-solid fa-magnifying-glass absolute right-4 top-1/2 -translate-y-1/2 text-cyan-400 text-base pointer-events-none"></i>
-                </div>
+                <form method="GET" action="admin.php" class="relative group flex items-center">
+                    <input type="text" name="q" id="searchInput" value="<?= htmlspecialchars($searchQuery) ?>" placeholder="SEARCH LINK, CODE OR FILE..." class="bg-[#080f1e]/90 border border-blue-900/40 focus:border-cyan-400 text-cyan-400 h-12 px-4 pr-12 rounded-xl shadow-lg text-[13px] font-bold outline-none w-52 sm:w-64 placeholder-blue-800/60">
+                    <?php if($searchQuery !== ''): ?>
+                        <a href="admin.php" title="Clear Search" class="absolute right-10 top-1/2 -translate-y-1/2 text-red-400 hover:text-red-300 text-sm px-1.5">
+                            <i class="fa-solid fa-xmark"></i>
+                        </a>
+                    <?php endif; ?>
+                    <button type="submit" title="Search" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-cyan-400 hover:text-cyan-300 text-base">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </button>
+                </form>
             </div>
         </div>
 
@@ -213,22 +318,34 @@ foreach ($db as $d) {
             </div>
         </div>
 
+        <!-- Results Info Bar -->
+        <?php if($searchQuery !== ''): ?>
+            <div class="mb-4 flex items-center justify-between bg-[#080f1e]/90 border border-cyan-500/30 px-4 py-2.5 rounded-xl text-[12px] font-bold text-cyan-300">
+                <span><i class="fa-solid fa-filter mr-1.5"></i> SEARCH RESULTS: <?= $totalFiltered ?> FOUND</span>
+                <a href="admin.php" class="text-red-400 hover:underline">SHOW ALL</a>
+            </div>
+        <?php endif; ?>
+
         <!-- Links Feed Container -->
         <div class="space-y-6" id="linksContainer">
-            <?php if(!empty($db)): ?>
-                <?php foreach(array_reverse($db, true) as $id => $d): 
+            <?php if(!empty($pagedDb)): ?>
+                <?php foreach($pagedDb as $id => $d): 
+                    $isPaused = !empty($d['paused']);
                     $isExpired = time() > $d['expires'];
                     $isLimited = $d['limit'] > 0 && $d['downloads'] >= $d['limit'];
-                    $statusHtml = ($isExpired || $isLimited) 
-                        ? '<span class="bg-[#1a0f14]/80 text-red-500 px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold tracking-widest border border-red-900/50 inline-flex items-center gap-1.5"><i class="fa-solid fa-ban"></i> EXPIRED</span>' 
-                        : '<span class="bg-cyan-500/10 text-cyan-400 px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold tracking-widest border border-cyan-400/30 inline-flex items-center gap-1.5"><i class="fa-solid fa-circle-check"></i> ACTIVE</span>';
+
+                    if ($isPaused) {
+                        $statusHtml = '<span class="bg-amber-500/10 text-amber-400 px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold tracking-widest border border-amber-500/40 inline-flex items-center gap-1.5"><i class="fa-solid fa-pause"></i> PAUSED</span>';
+                    } elseif ($isExpired || $isLimited) {
+                        $statusHtml = '<span class="bg-[#1a0f14]/80 text-red-500 px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold tracking-widest border border-red-900/50 inline-flex items-center gap-1.5"><i class="fa-solid fa-ban"></i> EXPIRED</span>';
+                    } else {
+                        $statusHtml = '<span class="bg-cyan-500/10 text-cyan-400 px-3 py-1.5 rounded-lg text-[11px] sm:text-[12px] font-bold tracking-widest border border-cyan-400/30 inline-flex items-center gap-1.5"><i class="fa-solid fa-circle-check"></i> ACTIVE</span>';
+                    }
                     
-                    $expiresIn = $d['expires'] - time();
+                    $expiresIn = max(0, $d['expires'] - time());
                     $expiresInHours = floor($expiresIn / 3600);
                     $expiresInMins = floor(($expiresIn % 3600) / 60);
 
-                    $host = $_SERVER['HTTP_HOST'];
-                    $host = preg_replace('/:\d+$/', '', $host);
                     $fullLink = "https://" . $host . '/' . $id . '.hc';
 
                     // Truth Verdict Calculation
@@ -257,7 +374,7 @@ foreach ($db as $d) {
                         }
                     }
                 ?>
-                <div class="glass-panel rounded-[1.5rem] p-4 sm:p-6 relative overflow-hidden group hover:border-cyan-500/40 transition-colors config-card shadow-xl" data-link-id="<?= htmlspecialchars($id) ?>" data-original-name="<?= strtolower(htmlspecialchars($d['original_name'])) ?>">
+                <div class="glass-panel rounded-[1.5rem] p-4 sm:p-6 relative overflow-hidden group hover:border-cyan-500/40 transition-colors config-card shadow-xl">
                     
                     <!-- Top Info Card Header -->
                     <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-blue-900/40 pb-5 mb-5">
@@ -266,7 +383,6 @@ foreach ($db as $d) {
                                 <i class="fa-regular fa-file-code text-2xl"></i>
                             </div>
                             <div class="overflow-hidden">
-                                <!-- Original Name & Locked Device Badge (Uppercase) -->
                                 <div class="flex items-center gap-2 flex-wrap mb-1">
                                     <span class="text-[11px] sm:text-[12px] font-bold tracking-widest text-blue-300/70 truncate">ORIGINAL: <?= htmlspecialchars($d['original_name']) ?></span>
                                     <?php if(!empty($d['locked_device'])): ?>
@@ -298,11 +414,24 @@ foreach ($db as $d) {
                             <div><?= $statusHtml ?></div>
 
                             <div class="flex items-center gap-2">
+                                <!-- Re-Open / Reset -->
                                 <a href="?reopen=<?= $id ?>" title="Re-Open / Reset Link" onclick="return confirm('RESET DOWNLOAD LIMIT AND EXTEND 5 MINUTES FOR THIS LINK?')" class="bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-cyan-400 w-11 h-11 flex items-center justify-center rounded-xl transition-all shadow-md">
                                     <i class="fa-solid fa-rotate-right text-sm"></i>
                                 </a>
+
+                                <!-- Delete -->
                                 <a href="?delete=<?= $id ?>" title="Delete Link" onclick="return confirm('DELETE THIS LINK PERMANENTLY?')" class="bg-[#1a0f14]/80 hover:bg-red-900/40 border border-red-900/40 text-red-500 w-11 h-11 flex items-center justify-center rounded-xl transition-all shadow-md">
                                     <i class="fa-solid fa-trash text-sm"></i>
+                                </a>
+
+                                <!-- Pause / Stop Link -->
+                                <a href="?pause=<?= $id ?>" title="Stop / Pause Link" class="<?= $isPaused ? 'bg-amber-500/30 border-amber-400 text-amber-300 opacity-50 pointer-events-none' : 'bg-amber-500/10 hover:bg-amber-500/30 border-amber-500/40 text-amber-400' ?> border w-11 h-11 flex items-center justify-center rounded-xl transition-all shadow-md">
+                                    <i class="fa-solid fa-pause text-sm"></i>
+                                </a>
+
+                                <!-- Start / Resume Link -->
+                                <a href="?resume=<?= $id ?>" title="Start / Resume Link" class="<?= !$isPaused ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400 opacity-50 pointer-events-none' : 'bg-emerald-500/10 hover:bg-emerald-500/30 border-emerald-500/40 text-emerald-400' ?> border w-11 h-11 flex items-center justify-center rounded-xl transition-all shadow-md">
+                                    <i class="fa-solid fa-play text-sm"></i>
                                 </a>
                             </div>
                         </div>
@@ -383,12 +512,36 @@ foreach ($db as $d) {
                     </div>
                 </div>
                 <?php endforeach; ?>
+
+                <!-- Pagination Controls -->
+                <?php if($totalPages > 1): 
+                    $qParam = $searchQuery !== '' ? '&q=' . urlencode($searchQuery) : '';
+                ?>
+                <div class="flex items-center justify-center gap-3 pt-4">
+                    <?php if($currentPage > 1): ?>
+                        <a href="?page=<?= $currentPage - 1 ?><?= $qParam ?>" class="glass-panel hover:border-cyan-400 text-cyan-400 px-5 py-2.5 rounded-xl text-[13px] font-bold transition-all">
+                            <i class="fa-solid fa-chevron-left mr-1"></i> PREV
+                        </a>
+                    <?php endif; ?>
+                    <span class="bg-[#080f1e]/90 border border-blue-900/40 text-blue-300 px-4 py-2.5 rounded-xl text-[13px] font-bold">
+                        PAGE <?= $currentPage ?> / <?= $totalPages ?>
+                    </span>
+                    <?php if($currentPage < $totalPages): ?>
+                        <a href="?page=<?= $currentPage + 1 ?><?= $qParam ?>" class="glass-panel hover:border-cyan-400 text-cyan-400 px-5 py-2.5 rounded-xl text-[13px] font-bold transition-all">
+                            NEXT <i class="fa-solid fa-chevron-right ml-1"></i>
+                        </a>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+
             <?php else: ?>
                 <div class="text-center py-20 border-2 border-dashed border-blue-900/50 rounded-[2rem] bg-gradient-to-b from-[#080f1e]/80 to-[#030a14]">
                     <div class="w-20 h-20 bg-[#080f1e] border border-blue-900/40 rounded-full flex items-center justify-center mx-auto mb-5 shadow-lg">
                         <i class="fa-solid fa-satellite text-4xl text-cyan-400"></i>
                     </div>
-                    <p class="text-blue-300/70 text-[14px] font-bold tracking-widest">NO CLOUD CONFIG LINKS CREATED YET.</p>
+                    <p class="text-blue-300/70 text-[14px] font-bold tracking-widest">
+                        <?= $searchQuery !== '' ? 'NO MATCHING LINKS FOUND.' : 'NO CLOUD CONFIG LINKS CREATED YET.' ?>
+                    </p>
                 </div>
             <?php endif; ?>
         </div>
@@ -396,34 +549,44 @@ foreach ($db as $d) {
 
     <!-- JavaScript Tools -->
     <script>
-        function searchLinks() {
-            let input = document.getElementById('searchInput').value.trim().toLowerCase();
-            let cards = document.querySelectorAll('.config-card');
-            cards.forEach(card => {
-                let id = card.getAttribute('data-link-id').toLowerCase();
-                let originalName = card.getAttribute('data-original-name').toLowerCase();
-                if (id.includes(input) || originalName.includes(input) || input === '') {
-                    card.style.display = 'block';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
-        }
-
         function copyText(text, elem) {
-            navigator.clipboard.writeText(text).then(() => {
+            const onSuccess = () => {
                 let originalHTML = elem.innerHTML;
                 elem.innerHTML = '<span class="text-emerald-400"><i class="fa-solid fa-check"></i> COPIED!</span>';
                 setTimeout(() => { elem.innerHTML = originalHTML; }, 1500);
-            });
+            };
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
+                    fallbackCopy(text);
+                    onSuccess();
+                });
+            } else {
+                fallbackCopy(text);
+                onSuccess();
+            }
         }
 
+        function fallbackCopy(text) {
+            let ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+
+        // Auto-reload every 60s only on Page 1 and when not searching
         setInterval(() => {
             let searchVal = document.getElementById('searchInput');
-            if (searchVal && searchVal.value.trim() === '') {
+            let isPageOne = <?= $currentPage === 1 ? 'true' : 'false' ?>;
+            if (isPageOne && searchVal && searchVal.value.trim() === '') {
                 location.reload();
             }
-        }, 30000);
+        }, 60000);
     </script>
 </body>
 </html>
